@@ -1,27 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { EChartOption } from "echarts";
-import { Charts, GeoJson, MapItem } from "./Charts";
-import { getEnName, getZoom, getCenter } from "../assets/name_map";
+import { useCallback, useMemo, useState } from "react";
 import Button from "@mui/material/Button";
 import ReplyIcon from "@mui/icons-material/Reply";
+import { Charts } from "./Charts";
+import type { ChartOption } from "./Charts";
+import { MapLoading } from "./MapLoading";
+import { getCenter, getEnName, getZoom } from "../assets/name_map";
+import { useRegionMapData } from "../hooks/useRegionMapData";
+import type { MapClickParams, MapViewProps } from "../types/map";
 
-interface MapData {
-  name: string;
-  value: number;
-}
-
-export interface MapProps {
-  url?: string;
-  drillDown?: boolean;
-  max?: number;
-  min?: number;
-  light?: string;
-  dark?: string;
-  colors?: string[];
-  // emphasis?: string;
-}
-
-const Map: React.FC<MapProps> = ({
+const Map = ({
   url = "travel1",
   drillDown = true,
   max = 1,
@@ -29,65 +16,41 @@ const Map: React.FC<MapProps> = ({
   light = "#F4ECF7",
   dark = "#8E44AD",
   colors,
-}) => {
+}: MapViewProps) => {
   const [region, setRegion] = useState("Japan");
-  const [geoData, setGeoData] = useState<GeoJson>();
-  const [mapData, setMapData] = useState<MapData[]>();
+  const { geoData, mapData, loading, error } = useRegionMapData(region, url);
 
-  // 使用 useCallback 避免 handler 函数重复创建
-  const handler = useCallback(
-    (params: MapItem) => {
+  const handleMapClick = useCallback(
+    (params: MapClickParams) => {
       if (!drillDown) return;
-      const _county = getEnName(params.name);
-      if (_county) setRegion(_county);
+      const county = getEnName(params.name);
+      if (county) setRegion(county);
     },
     [drillDown],
   );
 
-  const handleBack = useCallback(() => {
-    setRegion("Japan");
-  }, []);
+  const handleBack = useCallback(() => setRegion("Japan"), []);
 
-  // 从配置获取 zoom 和 center
   const zoom = useMemo(() => getZoom(region), [region]);
   const center = useMemo(() => getCenter(region), [region]);
+  const mapColors = useMemo(
+    () => colors ?? [light, dark],
+    [colors, light, dark],
+  );
 
-  useEffect(() => {
-    const fetchGeo = async (name: string) => {
-      try {
-        const response = await import(`../assets/map_data/${name}.json`);
-        setGeoData(response.default);
-      } catch (error) {
-        console.error("Error fetching geo data:", error);
-      }
-    };
-
-    const fetchData = async (name: string) => {
-      try {
-        const response = await import(`../assets/${url}/${name}.json`);
-        setMapData(response.default);
-      } catch (error) {
-        console.error("Error fetching map data:", error);
-      }
-    };
-
-    fetchGeo(region).then(() => fetchData(region));
-  }, [region, url]);
-
-  // 使用 useMemo 优化 options，避免不必要的重新计算
-  const options = useMemo<EChartOption>(
+  const options = useMemo<ChartOption>(
     () => ({
       animation: true,
-      title: {
-        sublink: "",
-        left: "center",
-      },
+      title: { sublink: "", left: "center" },
       tooltip: {
         trigger: "item",
         showDelay: 0,
         transitionDuration: 0.2,
         formatter: (hover) => {
-          const name = (hover as { name?: string }).name || "";
+          const name =
+            typeof hover === "object" && hover && "name" in hover
+              ? String(hover.name ?? "")
+              : "";
           return getEnName(name) || name;
         },
       },
@@ -96,9 +59,7 @@ const Map: React.FC<MapProps> = ({
           left: "right",
           min,
           max,
-          inRange: {
-            color: colors || [light, dark],
-          },
+          inRange: { color: mapColors },
           calculable: true,
         },
       ],
@@ -108,11 +69,7 @@ const Map: React.FC<MapProps> = ({
           type: "map",
           roam: true,
           map: region,
-          emphasis: {
-            label: {
-              show: true,
-            },
-          },
+          emphasis: { label: { show: true } },
           label: { show: true, fontSize: 10 },
           zoom,
           data: mapData,
@@ -120,7 +77,7 @@ const Map: React.FC<MapProps> = ({
         },
       ],
     }),
-    [mapData, region, zoom, min, max, light, dark, center, colors],
+    [center, mapColors, mapData, max, min, region, zoom],
   );
 
   return (
@@ -130,17 +87,23 @@ const Map: React.FC<MapProps> = ({
         variant="outlined"
         className={`mt-10 ${region !== "Japan" && drillDown ? "show" : "hide"}`}
         startIcon={<ReplyIcon />}
-        color={`${url === "travel1" ? "secondary" : "primary"}`}
+        color={url === "travel1" ? "secondary" : "primary"}
       >
         Back
       </Button>
 
-      <Charts
-        options={options}
-        geoData={geoData}
-        country={region}
-        handler={handler}
-      />
+      {loading ? (
+        <MapLoading />
+      ) : error ? (
+        <p role="alert">地图数据加载失败，请稍后重试。</p>
+      ) : (
+        <Charts
+          options={options}
+          geoData={geoData}
+          country={region}
+          handler={handleMapClick}
+        />
+      )}
     </div>
   );
 };

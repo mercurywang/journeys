@@ -1,68 +1,73 @@
-import { useEffect, useRef, memo } from "react";
-import * as echarts from "echarts";
-import type { EChartOption, ECharts } from "echarts";
+import { memo, useEffect, useRef } from "react";
+import * as echarts from "echarts/core";
+import { MapChart } from "echarts/charts";
+import {
+  TitleComponent,
+  TooltipComponent,
+  VisualMapComponent,
+} from "echarts/components";
+import { CanvasRenderer } from "echarts/renderers";
+import type { ComposeOption, EChartsType } from "echarts/core";
+import type { MapSeriesOption } from "echarts/charts";
+import type {
+  TitleComponentOption,
+  TooltipComponentOption,
+  VisualMapComponentOption,
+} from "echarts/components";
+import type { GeoJson, MapClickParams } from "../types/map";
 
-interface Property {
-  name: string;
-}
-interface Feature {
-  properties: Property;
-}
+echarts.use([
+  MapChart,
+  TitleComponent,
+  TooltipComponent,
+  VisualMapComponent,
+  CanvasRenderer,
+]);
 
-export interface GeoJson {
-  features: Feature[];
-  type: string;
-}
+export type ChartOption = ComposeOption<
+  | MapSeriesOption
+  | TitleComponentOption
+  | TooltipComponentOption
+  | VisualMapComponentOption
+>;
 
-export interface MapItem {
-  name: string;
-}
-
-type BaseChartProps = {
-  options: EChartOption;
+interface ChartProps {
+  options: ChartOption;
   geoData?: GeoJson;
   country: string;
-  handler: (params: MapItem) => void;
-};
+  handler: (params: MapClickParams) => void;
+}
 
-const ChartsComponent: React.FC<BaseChartProps> = ({
-  options,
-  geoData = {},
-  country,
-  handler,
-}) => {
+function ChartsComponent({ options, geoData, country, handler }: ChartProps) {
   const chartRef = useRef<HTMLDivElement>(null);
-  const chartInstanceRef = useRef<ECharts | null>(null);
+  const chartInstanceRef = useRef<EChartsType | null>(null);
 
   useEffect(() => {
-    if (!chartRef.current) return;
+    const chartElement = chartRef.current;
+    if (!chartElement || !geoData) return;
 
-    // 清理现有实例
-    chartInstanceRef.current?.dispose();
+    const chart = echarts.init(chartElement);
+    chartInstanceRef.current = chart;
 
-    // 创建新实例
-    const myChart = echarts.init(chartRef.current);
-    chartInstanceRef.current = myChart;
+    echarts.registerMap(
+      country,
+      geoData as Parameters<typeof echarts.registerMap>[1],
+    );
+    chart.setOption(options, true);
+    chart.on("click", handler);
 
-    // 注册地图和设置选项
-    echarts.registerMap(country, geoData);
-    myChart.setOption(options, true);
-    myChart.on("click", handler);
+    const resizeObserver = new ResizeObserver(() => chart.resize());
+    resizeObserver.observe(chartElement);
 
-    // 窗口大小变化时自动调整
-    const handleResize = () => myChart.resize();
-    window.addEventListener("resize", handleResize);
-
-    // 清理函数
     return () => {
-      window.removeEventListener("resize", handleResize);
-      chartInstanceRef.current?.dispose();
+      resizeObserver.disconnect();
+      chart.off("click", handler);
+      chart.dispose();
       chartInstanceRef.current = null;
     };
   }, [options, geoData, country, handler]);
 
   return <div ref={chartRef} style={{ height: "88vh", width: "100%" }} />;
-};
+}
 
-// 使用 memo 避免不必要的重渲染
 export const Charts = memo(ChartsComponent);
